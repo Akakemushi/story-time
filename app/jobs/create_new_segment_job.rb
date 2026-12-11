@@ -40,22 +40,21 @@ class CreateNewSegmentJob < ApplicationJob  # this job will put together a runni
       puts "MMMMMMMMMMMMMMMMMMMMMMMM Paragraphs are ok, checking for choices..."
 
       # Generate image for this segment (non-fatal if it fails)
-      url = nil
+      image_blob_id = nil
       begin
-        puts "MMMMMMMMMMMMMMMMMMMMMMMM Generating art prompt and DALL-E image..."
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM Generating art prompt and image..."
         img_prompt = OpenaiService.new(segment_data["paragraphs"].join(" ")).generate_art_prompt
-        url = OpenaiService.generate_image(img_prompt)
-        puts "MMMMMMMMMMMMMMMMMMMMMMMMMMMMM  Url below of the generated image below..."
-        puts url
+        image_blob_id = StorySegment.upload_generated_image(img_prompt)
+        puts "MMMMMMMMMMMMMMMMMMMMMMMMMMMMM Image uploaded to storage."
       rescue OpenaiService::ApiError, Faraday::Error => e
-        puts "MMMMMMMMMMMMMMMMMMMMMMMM DALL-E image generation failed (non-fatal): #{e.message}"
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM Image generation failed (non-fatal): #{e.message}"
         puts "MMMMMMMMMMMMMMMMMMMMMMMM Continuing without image..."
       end
 
       new_segment_hash[:message] = segment_message
       new_segment_hash[:role] = "assistant"
       new_segment_hash[:order] = root_order.to_i + 2
-      new_segment_hash[:image] = url
+      new_segment_hash[:image] = image_blob_id
       cache_id = "story_id#{story.id}:root_segment_id#{root_segment_id}:#{input[:user_choice]}"
 
       if segment_data.key?("choices") && segment_data["choices"].kind_of?(Array) && segment_data["choices"].length == 2

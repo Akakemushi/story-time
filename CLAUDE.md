@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Story-Time is an English-learning Rails app. Users generate "choose your own adventure" stories with OpenAI: text comes from `gpt-4o-mini` in JSON mode, and each segment gets a DALL-E 3 illustration. Vocabulary is pitched at a CEFR level (B1, B2 or C1). Readers can click any word to look it up and save it as a flashcard. The app began as a Le Wagon Tokyo bootcamp project (2024).
+Story-Time is an English-learning Rails app. Users generate "choose your own adventure" stories with OpenAI: text comes from a chat model in JSON mode, and each segment gets an illustration from an OpenAI image model. Vocabulary is pitched at a CEFR level (B1, B2 or C1). Readers can click any word to look it up and save it as a flashcard. The app began as a Le Wagon Tokyo bootcamp project (2024).
 
 ## Stack
 
@@ -60,25 +60,27 @@ The tests under `test/` are only generator stubs: they are commented out or empt
 All OpenAI calls go through `app/services/openai_service.rb`:
 - `#call`: first segment; sends `prompt` as a single system message
 - `#add_segment_call`: continuation; `prompt` is the full messages array
-- `#generate_art_prompt`: summarizes paragraphs into a DALL-E prompt
-- `.generate_image(prompt)`: DALL-E 3, 1024x1024; returns a URL
+- `#generate_art_prompt`: summarizes paragraphs into an image prompt
+- `.generate_image(prompt)`: gpt-image model, 1024x1024 webp; returns **raw bytes** (gpt-image models only return base64; dall-e-3, which returned URLs, was shut down 2026-05-12)
+- Model names come from `OPENAI_TEXT_MODEL` / `OPENAI_IMAGE_MODEL` (defaults: `gpt-6-luna`, `gpt-image-2.6-flare`), so when a model is retired the fix is `heroku config:set`. Check https://developers.openai.com/api/docs/deprecations first.
+- The gpt-6 text models are **reasoning models**: they reject `temperature` and get `reasoning_effort` (`OPENAI_REASONING_EFFORT`, default `low`). Set it to an empty string for a non-reasoning model.
 - Errors are raised as `OpenaiService::ApiError`.
 
 **New story:**
 1. `StoriesController#create` fills `PromptTemplate.last.prompt` with `%` interpolation from the form params (genre, length → 3/4/5, difficulty → B1/B2/C1, themes, plus `length_plus`, `length_minus` and similar). It creates an empty `Story`, enqueues `CreateNewStoryJob`, and redirects to `/loading_screens?story_id=`.
 2. The loading screen subscribes to `StoryChannel` through the Stimulus `story_subscription_controller`.
-3. `CreateNewStoryJob` calls GPT and checks the shape: it needs `title`, ≥2 `paragraphs` and exactly 2 `choices`. It then saves segment 0 (system) and segment 1 (assistant), with the image attached through `CreateNewArtJob.perform_now`. Finally it broadcasts `{action: 'redirect', path: story_path}`. After 3 failures it destroys the story and redirects to `new_story_path`.
+3. `CreateNewStoryJob` calls GPT and checks the shape: it needs `title`, ≥2 `paragraphs` and exactly 2 `choices`. It then saves segment 0 (system) and segment 1 (assistant), with the image attached through `CreateNewArtJob.perform_now`. If image generation fails, the story is still saved without a picture. Finally it broadcasts `{action: 'redirect', path: story_path}`. After 3 failures it destroys the story and redirects to `new_story_path`.
 
 **Continuation:**
 1. `StorySegmentsController#show` checks whether the segment at `order + 2` already exists. If it doesn't and choices exist, it enqueues **two** `CreateNewSegmentJob`s at once, one for choice 1 and one for choice 2, so that both branches are generated ahead of time.
 2. The view's choice buttons start out disabled. The `segment_subscription_controller` listens on `SegmentChannel` for the root segment.
-3. Each job sends the whole conversation history plus the user's choice to GPT, generates an image URL (a failure here is non-fatal), and broadcasts `{action: 'segment_ready', user_choice, new_segment_hash}`. It also writes the hash to `Rails.cache`, **but nothing reads that cache entry**.
+3. Each job sends the whole conversation history plus the user's choice to GPT, generates an image and uploads it as an unattached Active Storage blob (`StorySegment.upload_generated_image`, which returns a signed blob id; a failure here is non-fatal), and broadcasts `{action: 'segment_ready', user_choice, new_segment_hash}`. It also writes the hash to `Rails.cache`, **but nothing reads that cache entry**.
 4. The JS writes `new_segment_hash` into hidden fields `cache_id_1`/`cache_id_2`, and enables the buttons once both branches have arrived.
-5. `StorySegmentsController#create` parses the posted hidden-field JSON, creates the `user` segment (order − 1) and the `assistant` segment, downloads the DALL-E URL with `quick_set_photo`, and redirects to the new segment. The segment data therefore round-trips through the client DOM.
+5. `StorySegmentsController#create` parses the posted hidden-field JSON, creates the `user` segment (order − 1) and the `assistant` segment, attaches the image blob through `attach_photo_blob(signed_id)`, and redirects to the new segment. The segment data therefore round-trips through the client DOM.
 
 Retry logic in the jobs: `failed_tries` is a perform argument, and retries happen through `self.class.perform_now(..., failed_tries + 1)` with a cap of 3. A bad shape, `ApiError` or `JSON::ParserError` triggers a retry; a `Faraday::Error` gives up right away.
 
-DALL-E URLs expire, so images must be attached to Active Storage (`set_photo` / `quick_set_photo`) instead of being stored as URLs.
+The blob for the branch the reader didn't choose stays in storage, unattached. `ActiveStorage::Blob.unattached` can find these for cleanup.
 
 ## Other frontend pieces
 

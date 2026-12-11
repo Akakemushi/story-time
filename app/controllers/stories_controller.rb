@@ -31,6 +31,7 @@ class StoriesController < ApplicationController
 
   def new
     @story = Story.new
+    flash.now[:alert] = "Sorry, we couldn't generate that story. Please try again in a moment." if params[:generation_failed]
   end
 
   def create

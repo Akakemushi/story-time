@@ -1,8 +1,21 @@
 require "openai"
 require "json"
+require "base64"
 
 class OpenaiService
   class ApiError < StandardError; end
+
+  # Model names come from ENV so a future OpenAI retirement only needs
+  # `heroku config:set`, not a code change and redeploy.
+  # Check https://developers.openai.com/api/docs/deprecations before changing.
+  TEXT_MODEL  = ENV.fetch("OPENAI_TEXT_MODEL", "gpt-6-luna")
+  IMAGE_MODEL = ENV.fetch("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare")
+  # gpt-6 models are reasoning models: they reject `temperature` and take
+  # `reasoning_effort` instead. Set OPENAI_REASONING_EFFORT="" if you switch
+  # to a non-reasoning model that rejects it.
+  REASONING_EFFORT = ENV.fetch("OPENAI_REASONING_EFFORT", "low")
+  IMAGE_CONTENT_TYPE = "image/webp"
+  IMAGE_EXTENSION = "webp"
 
   attr_reader :client, :prompt
 
@@ -15,15 +28,14 @@ class OpenaiService
   def call
     response = client.chat(
       parameters: {
-        model: "gpt-4o-mini",
+        model: TEXT_MODEL,
         response_format: {
           type: "json_object"
         },
         messages: [{ role: "system", content: prompt }],
-        temperature: 0.8,
         stream: false,
         max_completion_tokens: 4096
-      }
+      }.merge(reasoning_params)
     )
     extract_chat_content(response)
   end
@@ -31,15 +43,14 @@ class OpenaiService
   def add_segment_call
     response = client.chat(
       parameters: {
-        model: "gpt-4o-mini",
+        model: TEXT_MODEL,
         response_format: {
           type: "json_object"
         },
         messages: prompt,
-        temperature: 0.8,
         stream: false,
         max_completion_tokens: 4096
-      }
+      }.merge(reasoning_params)
     )
     extract_chat_content(response)
   end
@@ -47,33 +58,40 @@ class OpenaiService
   def generate_art_prompt
     response = client.chat(
       parameters: {
-        model: "gpt-4o-mini",
-        messages: [{ role: "system", content: "You are an Dall-E-3 art prompt generator. Your job is to read the story given to you by the user, and create a Dall-e prompt that will generate an image that captures what is happening in the story. Try to make your prompt summarize what is happening in the story, and prioritize creating images that depict interactions between characters and or objects.  Pay close attention to adjectives used. Also try to grasp the mood and setting of the story and apply it to the background in your prompt. The image style should be in the style of fantasy art. You may use the works of artists such as Keith Parkinson, Michael Whelan, or Gerald Brom for reference."},
+        model: TEXT_MODEL,
+        messages: [{ role: "system", content: "You are an AI image prompt generator. Your job is to read the story given to you by the user, and create an image prompt that will generate an image that captures what is happening in the story. Try to make your prompt summarize what is happening in the story, and prioritize creating images that depict interactions between characters and or objects.  Pay close attention to adjectives used. Also try to grasp the mood and setting of the story and apply it to the background in your prompt. The image style should be in the style of fantasy art. You may use the works of artists such as Keith Parkinson, Michael Whelan, or Gerald Brom for reference."},
                    { role: "user", content: prompt }],
-        temperature: 0.7,
         stream: false,
         max_completion_tokens: 4000
-      }
+      }.merge(reasoning_params)
     )
     extract_chat_content(response)
   end
 
+  # Returns the raw image bytes. gpt-image models always return base64
+  # (there is no URL option like the retired dall-e-3 had).
   def self.generate_image(prompt)
     client = OpenAI::Client.new
     response = client.images.generate(parameters: {
-      model: "dall-e-3",
+      model: IMAGE_MODEL,
       prompt: prompt,
-      size: "1024x1024"
+      size: "1024x1024",
+      quality: "medium",
+      output_format: "webp"
     })
     if response["error"]
-      raise ApiError, "DALL-E API error: #{response['error']['message']}"
+      raise ApiError, "Image API error: #{response['error']['message']}"
     end
-    url = response.dig("data", 0, "url")
-    raise ApiError, "DALL-E returned no image URL" unless url
-    url
+    b64 = response.dig("data", 0, "b64_json")
+    raise ApiError, "Image API returned no image data" unless b64
+    Base64.decode64(b64)
   end
 
   private
+
+  def reasoning_params
+    REASONING_EFFORT.present? ? { reasoning_effort: REASONING_EFFORT } : {}
+  end
 
   def extract_chat_content(response)
     if response["error"]

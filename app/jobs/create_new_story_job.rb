@@ -33,8 +33,15 @@ class CreateNewStoryJob < ApplicationJob
       prompt_segment.save!
       puts "MMMMMMMMMMMMMMMMMMMMMMMM System prompt (segment 0) successfully saved."
 
-      picture_segment = CreateNewArtJob.perform_now({paragraphs: segment_data["paragraphs"].join(" "), segment: first_segment})
-      puts "MMMMMMMMMMMMMMMMMMMMMMMM  Returned from CreateNewArtJob."
+      # Image generation is non-fatal: a story without a picture is better
+      # than no story (the view shows a fallback image).
+      picture_segment = first_segment
+      begin
+        picture_segment = CreateNewArtJob.perform_now({paragraphs: segment_data["paragraphs"].join(" "), segment: first_segment})
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM  Returned from CreateNewArtJob."
+      rescue OpenaiService::ApiError, Faraday::Error => e
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM Image generation failed (non-fatal): #{e.message}"
+      end
 
       puts "MMMMMMMMMMMMMMMMMMMMMMMM Attempting to save first story segment (aka segment 1)..."
       picture_segment.order = 1
@@ -51,7 +58,7 @@ class CreateNewStoryJob < ApplicationJob
         self.class.perform_now(prompt, template, user_id, story_id, failed_tries)
       else
         puts "MMMMMMMMMMMMMMMMMMMMMMMM Doesn't look like ChatGPT likes this prompt... Giving up.  Try a different prompt."
-        StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path })
+        StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path(generation_failed: 1) })
         story.destroy
       end
     end
@@ -64,7 +71,7 @@ class CreateNewStoryJob < ApplicationJob
     else
       puts "MMMMMMMMMMMMMMMMMMMMMMMM Giving up after #{failed_tries} failed attempts."
       story = Story.find(story_id)
-      StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path })
+      StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path(generation_failed: 1) })
       story.destroy
     end
   rescue JSON::ParserError => e
@@ -74,13 +81,13 @@ class CreateNewStoryJob < ApplicationJob
       self.class.perform_now(prompt, template, user_id, story_id, failed_tries)
     else
       story = Story.find(story_id)
-      StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path })
+      StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path(generation_failed: 1) })
       story.destroy
     end
   rescue Faraday::Error => e
     puts "MMMMMMMMMMMMMMMMMMMMMMMM HTTP error calling OpenAI: #{e.message}"
     story = Story.find(story_id)
-    StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path })
+    StoryChannel.broadcast_to(story, { action: 'redirect', path: Rails.application.routes.url_helpers.new_story_path(generation_failed: 1) })
     story.destroy
   end
 end
