@@ -32,7 +32,9 @@ Env vars (`.env`, loaded by dotenv-rails in dev/test):
 
 **Warning:** `db/seeds.rb` destroys every record in every model before reseeding. It creates three users with password `giraffe`, the PromptTemplate, and some sample stories.
 
-Sidekiq web UI: `/sidekiq`, for admin users only (`users.admin = true`).
+Sidekiq web UI: `/sidekiq`, for admin users only (`users.admin = true`). Its **Cron** tab lists the recurring jobs and can trigger them on demand.
+
+Recurring jobs use sidekiq-cron. They're defined in `config/schedule.yml`, which the Sidekiq worker loads automatically on startup, and time zones can be written in the cron line.
 
 ## Tests
 
@@ -80,7 +82,7 @@ All OpenAI calls go through `app/services/openai_service.rb`:
 
 Retry logic in the jobs: `failed_tries` is a perform argument, and retries happen through `self.class.perform_now(..., failed_tries + 1)` with a cap of 3. A bad shape, `ApiError` or `JSON::ParserError` triggers a retry; a `Faraday::Error` gives up right away.
 
-The blob for the branch the reader didn't choose stays in storage, unattached. `ActiveStorage::Blob.unattached` can find these for cleanup.
+The blob for the branch the reader didn't choose is never attached. `PurgeUnusedSegmentImagesJob` runs daily at 04:00 JST and deletes unattached `segment-*` blobs older than 2 days from Cloudinary and the database. It deliberately ignores every other unattached blob, such as old `avatar.png` uploads. If a reader clicks a choice in a tab left open for more than 2 days, the blob is already gone, and the segment shows the fallback image.
 
 ## Visual continuity (`app/services/illustration_service.rb`)
 

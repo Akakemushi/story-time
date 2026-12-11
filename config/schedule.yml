@@ -1,0 +1,8 @@
+# Recurring jobs, loaded by sidekiq-cron when the Sidekiq worker starts.
+# Visible (and runnable on demand) in the "Cron" tab of /sidekiq (admins only).
+
+purge_unused_segment_images:
+  cron: "0 4 * * * Asia/Tokyo"   # daily at 04:00 JST, when traffic is lowest
+  class: "PurgeUnusedSegmentImagesJob"
+  active_job: true
+  description: "Delete branch images no reader chose (unattached segment-* blobs older than 2 days)"
