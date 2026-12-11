@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_02_19_073719) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_11_070000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "plpgsql"
@@ -70,6 +70,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_02_19_073719) do
     t.bigint "prompt_template_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "genre"
     t.index ["prompt_template_id"], name: "index_stories_on_prompt_template_id"
     t.index ["user_id"], name: "index_stories_on_user_id"
   end
@@ -82,6 +83,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_02_19_073719) do
     t.bigint "story_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "visual_notes"
     t.index ["story_id"], name: "index_story_segments_on_story_id"
   end
 

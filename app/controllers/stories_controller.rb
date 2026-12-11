@@ -48,7 +48,7 @@ class StoriesController < ApplicationController
       themes: params[:themes]
     }
     prompt = make_story_prompt(template_string, settings)
-    new_story = Story.new({user: current_user, prompt_template: template_object})
+    new_story = Story.new({user: current_user, prompt_template: template_object, genre: params[:genre]})
     if new_story.save!
       CreateNewStoryJob.perform_later(prompt, template_object.id, current_user.id, new_story.id)
       redirect_to loading_screens_path({story_id: new_story.id})

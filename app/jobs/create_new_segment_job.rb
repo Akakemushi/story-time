@@ -39,12 +39,20 @@ class CreateNewSegmentJob < ApplicationJob  # this job will put together a runni
     if segment_data.key?("paragraphs") && segment_data["paragraphs"].kind_of?(Array) && segment_data["paragraphs"].length >= 2
       puts "MMMMMMMMMMMMMMMMMMMMMMMM Paragraphs are ok, checking for choices..."
 
-      # Generate image for this segment (non-fatal if it fails)
+      # Illustrate this segment (non-fatal if it fails). Continuity notes are
+      # carried forward from the segment this branch grows from, so the two
+      # parallel branches never share notes.
       image_blob_id = nil
+      visual_notes = root_segment.visual_notes
       begin
-        puts "MMMMMMMMMMMMMMMMMMMMMMMM Generating art prompt and image..."
-        img_prompt = OpenaiService.new(segment_data["paragraphs"].join(" ")).generate_art_prompt
-        image_blob_id = StorySegment.upload_generated_image(img_prompt)
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM Generating illustration..."
+        illustration = IllustrationService.new(
+          scene_text: segment_data["paragraphs"].join(" "),
+          visual_notes: root_segment.visual_notes,
+          genre: story.art_genre
+        ).call
+        visual_notes = illustration.visual_notes
+        image_blob_id = StorySegment.upload_image_blob(illustration.image_data) if illustration.image_data
         puts "MMMMMMMMMMMMMMMMMMMMMMMMMMMMM Image uploaded to storage."
       rescue OpenaiService::ApiError, Faraday::Error => e
         puts "MMMMMMMMMMMMMMMMMMMMMMMM Image generation failed (non-fatal): #{e.message}"
@@ -55,6 +63,7 @@ class CreateNewSegmentJob < ApplicationJob  # this job will put together a runni
       new_segment_hash[:role] = "assistant"
       new_segment_hash[:order] = root_order.to_i + 2
       new_segment_hash[:image] = image_blob_id
+      new_segment_hash[:visual_notes] = visual_notes
       cache_id = "story_id#{story.id}:root_segment_id#{root_segment_id}:#{input[:user_choice]}"
 
       if segment_data.key?("choices") && segment_data["choices"].kind_of?(Array) && segment_data["choices"].length == 2

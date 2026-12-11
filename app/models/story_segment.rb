@@ -34,8 +34,8 @@ class StorySegment < ApplicationRecord
       message
   end
 
-  def set_photo(prompt)
-    image_data = OpenaiService.generate_image(prompt)
+  # Attaches generated image bytes (from IllustrationService) as this segment's photo.
+  def attach_generated_image(image_data)
     photo.purge if photo.attached?
     photo.attach(
       io: StringIO.new(image_data),
@@ -45,11 +45,10 @@ class StorySegment < ApplicationRecord
     photo
   end
 
-  # Generates an image and uploads it as a standalone blob (not yet attached
-  # to any segment). Used for pre-generated branches that may never be chosen.
+  # Uploads image bytes as a standalone blob (not yet attached to any
+  # segment). Used for pre-generated branches that may never be chosen.
   # Returns the blob's signed id, which can later be passed to #attach_photo_blob.
-  def self.upload_generated_image(prompt)
-    image_data = OpenaiService.generate_image(prompt)
+  def self.upload_image_blob(image_data)
     ActiveStorage::Blob.create_and_upload!(
       io: StringIO.new(image_data),
       filename: "segment-#{SecureRandom.hex(6)}.#{OpenaiService::IMAGE_EXTENSION}",

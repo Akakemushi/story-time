@@ -51,7 +51,7 @@ class StorySegmentsController < ApplicationController
     message = cached_data["message"]
     image_blob_id = cached_data["image"]
     StorySegment.create!({story_id: story.id, order: order.to_i - 1, message: choice, role: "user"})
-    new_segment = StorySegment.new({ story_id: story.id, order: order.to_i, message: message, role: "assistant" })
+    new_segment = StorySegment.new({ story_id: story.id, order: order.to_i, message: message, role: "assistant", visual_notes: cached_data["visual_notes"] })
     new_segment.attach_photo_blob(image_blob_id) if image_blob_id.present?
     if new_segment.save!
       redirect_to story_segment_path(new_segment.id)

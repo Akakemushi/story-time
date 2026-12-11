@@ -55,17 +55,21 @@ class OpenaiService
     extract_chat_content(response)
   end
 
-  def generate_art_prompt
-    response = client.chat(
-      parameters: {
-        model: TEXT_MODEL,
-        messages: [{ role: "system", content: "You are an AI image prompt generator. Your job is to read the story given to you by the user, and create an image prompt that will generate an image that captures what is happening in the story. Try to make your prompt summarize what is happening in the story, and prioritize creating images that depict interactions between characters and or objects.  Pay close attention to adjectives used. Also try to grasp the mood and setting of the story and apply it to the background in your prompt. The image style should be in the style of fantasy art. You may use the works of artists such as Keith Parkinson, Michael Whelan, or Gerald Brom for reference."},
-                   { role: "user", content: prompt }],
-        stream: false,
-        max_completion_tokens: 4000
-      }.merge(reasoning_params)
-    )
-    extract_chat_content(response)
+  # General-purpose chat call. `messages` may include image parts
+  # ({ type: "image_url", image_url: { url: "data:..." } }) for vision.
+  # With json: true, uses JSON mode and returns the parsed Hash
+  # (raises JSON::ParserError if the model returns invalid JSON).
+  def self.chat(messages, json: false, max_completion_tokens: 4000)
+    parameters = {
+      model: TEXT_MODEL,
+      messages: messages,
+      stream: false,
+      max_completion_tokens: max_completion_tokens
+    }
+    parameters[:response_format] = { type: "json_object" } if json
+    response = OpenAI::Client.new.chat(parameters: parameters.merge(reasoning_params))
+    content = extract_chat_content(response)
+    json ? JSON.parse(content) : content
   end
 
   # Returns the raw image bytes. gpt-image models always return base64
@@ -87,19 +91,28 @@ class OpenaiService
     Base64.decode64(b64)
   end
 
-  private
-
-  def reasoning_params
+  def self.reasoning_params
     REASONING_EFFORT.present? ? { reasoning_effort: REASONING_EFFORT } : {}
   end
 
-  def extract_chat_content(response)
+  def self.extract_chat_content(response)
     if response["error"]
       raise ApiError, "OpenAI API error: #{response['error']['message']}"
     end
     content = response.dig("choices", 0, "message", "content")
     raise ApiError, "OpenAI returned empty response" unless content
     content
+  end
+  private_class_method :reasoning_params, :extract_chat_content
+
+  private
+
+  def reasoning_params
+    self.class.send(:reasoning_params)
+  end
+
+  def extract_chat_content(response)
+    self.class.send(:extract_chat_content, response)
   end
 
 

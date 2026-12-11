@@ -33,12 +33,19 @@ class CreateNewStoryJob < ApplicationJob
       prompt_segment.save!
       puts "MMMMMMMMMMMMMMMMMMMMMMMM System prompt (segment 0) successfully saved."
 
-      # Image generation is non-fatal: a story without a picture is better
-      # than no story (the view shows a fallback image).
+      # Illustration is non-fatal: a story without a picture is better than
+      # no story (the view shows a fallback image). The first segment starts
+      # the story's visual continuity notes from scratch.
       picture_segment = first_segment
       begin
-        picture_segment = CreateNewArtJob.perform_now({paragraphs: segment_data["paragraphs"].join(" "), segment: first_segment})
-        puts "MMMMMMMMMMMMMMMMMMMMMMMM  Returned from CreateNewArtJob."
+        illustration = IllustrationService.new(
+          scene_text: segment_data["paragraphs"].join(" "),
+          visual_notes: nil,
+          genre: story.art_genre
+        ).call
+        picture_segment.visual_notes = illustration.visual_notes
+        picture_segment.attach_generated_image(illustration.image_data) if illustration.image_data
+        puts "MMMMMMMMMMMMMMMMMMMMMMMM Illustration done."
       rescue OpenaiService::ApiError, Faraday::Error => e
         puts "MMMMMMMMMMMMMMMMMMMMMMMM Image generation failed (non-fatal): #{e.message}"
       end
